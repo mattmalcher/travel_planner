@@ -8,8 +8,7 @@ import {
 import { renderRecent } from './views/library.js';
 import { esc } from './lib/escape.js';
 import { newId } from './lib/ids.js';
-import { takenListIds } from './lib/lists.js';
-import { takenGroupIds } from './lib/phrases.js';
+import { groupIds, plural } from './lib/collection.js';
 import { DEFAULT_EVENT_TIME, DEFAULT_EVENT_DURATION_MIN, msToIso } from './lib/dates.js';
 import { newSegmentDraft, newTripDraft, blankItinerary } from './lib/drafts.js';
 import { fieldsFor, applyForm } from './lib/edit-form.js';
@@ -301,20 +300,94 @@ export function toggleEdit() {
 
 const editEl = part => document.getElementById('hedit-' + part);
 
-/* Targets whose form is fixed by what is being edited rather than by a `type`
-   key on the value — segments carry their own type, lists and the trip do not. */
-const TARGET_FORM = {
-  trip: 'trip', 'new-trip': 'trip',
-  list: 'list', 'new-list': 'list',
-  'list-item': 'list-item',
-  'phrase-group': 'phrase-group', 'new-phrase-group': 'phrase-group',
-  phrase: 'phrase',
+/** Add a new entry to a top-level array of the document. A missing or
+    colliding id gets replaced rather than creating a duplicate that
+    edits-by-id would reach nondeterministically (issue #41). */
+function addEntry(key, prefix, val) {
+  if (!Array.isArray(state.HD[key])) state.HD[key] = [];
+  const taken = groupIds(state.HD, key);
+  if (!val.id || taken.has(val.id)) val.id = newId(prefix, taken);
+  state.HD[key].push(val);
+}
+
+function addGroup(key, prefix, val) {
+  if (!Array.isArray(val.items)) val.items = [];
+  addEntry(key, prefix, val);
+}
+
+/* Everything the modal needs to know about each kind of thing it edits:
+     form       the form's field list, when it is fixed by the target rather
+                than by the value's own `type`, as a segment's is
+     validator  the window validator that checks it
+     draftId    a stand-in id to validate with: a thing being *created* has no
+                id yet (saving assigns it). Every other target already carries
+                its id, and a JSON-tab edit that drops it should fail
+     at         the [array, index] an existing thing lives at, to replace or delete
+     add        puts a new thing into the document
+     confirm    the question its Delete button asks
+   `trip` and `new-trip` save differently — see validateEdit and saveEdit. */
+const EDIT_TARGETS = {
+  trip: { form: 'trip' },
+  // A from-scratch trip has no document around it yet, so the trip subschema
+  // is validated on its own rather than as part of one (issue #76).
+  'new-trip': { form: 'trip', validator: 'hValidateTrip' },
+  segment: {
+    validator: 'hValidateSegment',
+    at: t => [state.HD.segments, t.idx],
+    confirm: seg => `Delete "${seg.name || seg.operator || 'this segment'}"? This cannot be undone.`,
+  },
+  'new-segment': {
+    validator: 'hValidateSegment',
+    add: (t, val) => {
+      addEntry('segments', 'seg-', val);
+      // A draft promoted from a list item points back at it; one added straight
+      // to the itinerary (issue #76) has no item to link.
+      if (t.li !== undefined) state.HD.lists[t.li].items[t.ii].segment_id = val.id;
+    },
+  },
+  list: {
+    form: 'list', validator: 'hValidateList',
+    at: t => [state.HD.lists, t.li],
+    confirm: list => {
+      const n = (list.items || []).length;
+      return `Delete the list "${list.name || 'this list'}"${n ? ` and its ${plural(n, 'item')}` : ''}? `
+        + 'Segments scheduled from it stay on the itinerary. This cannot be undone.';
+    },
+  },
+  'new-list': {
+    form: 'list', validator: 'hValidateList', draftId: 'list-draft',
+    add: (t, val) => addGroup('lists', 'list-', val),
+  },
+  'list-item': {
+    form: 'list-item', validator: 'hValidateListItem',
+    at: t => [state.HD.lists[t.li].items, t.ii],
+    confirm: item => `Delete "${item.name || 'this item'}"?`
+      + (item.segment_id ? ' The segment it was scheduled into stays on the itinerary.' : '')
+      + ' This cannot be undone.',
+  },
+  'phrase-group': {
+    form: 'phrase-group', validator: 'hValidatePhraseGroup',
+    at: t => [state.HD.phrases, t.gi],
+    confirm: group => {
+      const n = (group.items || []).length;
+      return `Delete the phrase group "${group.name || 'this group'}"${n ? ` and its ${plural(n, 'phrase')}` : ''}? This cannot be undone.`;
+    },
+  },
+  'new-phrase-group': {
+    form: 'phrase-group', validator: 'hValidatePhraseGroup', draftId: 'phr-draft',
+    add: (t, val) => addGroup('phrases', 'phr-', val),
+  },
+  phrase: {
+    form: 'phrase', validator: 'hValidatePhrase',
+    at: t => [state.HD.phrases[t.gi].items, t.pi],
+    confirm: phrase => `Delete "${phrase.text || 'this phrase'}"? This cannot be undone.`,
+  },
 };
 
 /** Which set of form fields describes the thing being edited — null for a
     segment whose type the spec doesn't know, which stays JSON-only. */
 function editFieldsFor(target, value) {
-  return fieldsFor(FORM_SPEC, TARGET_FORM[target.type] || (value && value.type));
+  return fieldsFor(FORM_SPEC, EDIT_TARGETS[target.type].form || (value && value.type));
 }
 
 /** Swap the visible editor, drawing it from state.editValue (the single
@@ -496,29 +569,9 @@ function editErrorText(errors) {
    pre-existing invalid segment elsewhere shouldn't lock trip edits. */
 const VALID_OK = { ok: true, errors: [] };
 
-/* Which subschema validates each modal target, and the stand-in id to lend it
-   first. A thing being *created* has no id yet (saveEdit assigns it), so it is
-   validated with a stand-in; every other target already carries its id, and a
-   JSON-tab edit that drops it should fail here rather than be papered over.
-   `trip` is absent on purpose — it is the whole-document case below. */
-const EDIT_VALIDATOR = {
-  'segment': ['hValidateSegment'],
-  'new-segment': ['hValidateSegment'],
-  'list': ['hValidateList'],
-  'new-list': ['hValidateList', 'list-draft'],
-  'list-item': ['hValidateListItem'],
-  'phrase-group': ['hValidatePhraseGroup'],
-  'new-phrase-group': ['hValidatePhraseGroup', 'phr-draft'],
-  'phrase': ['hValidatePhrase'],
-  // A from-scratch trip has no document around it yet, so the trip subschema
-  // is validated on its own rather than as part of one (issue #76).
-  'new-trip': ['hValidateTrip'],
-};
-
 function validateEdit(target, val) {
-  const entry = EDIT_VALIDATOR[target.type];
-  if (entry) {
-    const [validator, draftId] = entry;
+  const { validator, draftId } = EDIT_TARGETS[target.type];
+  if (validator) {
     const check = window[validator];
     return check ? check(draftId ? { id: draftId, ...val } : val) : VALID_OK;
   }
@@ -540,44 +593,11 @@ export function saveEdit() {
     load(blankItinerary(val));
     return;
   }
-  if (state.editTarget.type === 'segment') {
-    state.HD.segments[state.editTarget.idx] = val;
-  } else if (state.editTarget.type === 'new-segment') {
-    // A missing or colliding id gets replaced rather than creating a
-    // duplicate that edits-by-id would reach nondeterministically (issue #41).
-    if (!val.id || state.HD.segments.some(s => s && s.id === val.id))
-      val.id = newId('seg-', new Set(state.HD.segments.map(s => s && s.id)));
-    state.HD.segments.push(val);
-    // A draft promoted from a list item points back at it; one added straight
-    // to the itinerary (issue #76) has no item to link.
-    if (state.editTarget.li !== undefined)
-      state.HD.lists[state.editTarget.li].items[state.editTarget.ii].segment_id = val.id;
-  } else if (state.editTarget.type === 'list') {
-    state.HD.lists[state.editTarget.li] = val;
-  } else if (state.editTarget.type === 'new-list') {
-    if (!Array.isArray(state.HD.lists)) state.HD.lists = [];
-    // Same id policy as segments (issue #41): missing or colliding ids are
-    // replaced rather than left to resolve nondeterministically.
-    const taken = takenListIds(state.HD);
-    if (!val.id || taken.has(val.id)) val.id = newId('list-', taken);
-    if (!Array.isArray(val.items)) val.items = [];
-    state.HD.lists.push(val);
-  } else if (state.editTarget.type === 'list-item') {
-    state.HD.lists[state.editTarget.li].items[state.editTarget.ii] = val;
-  } else if (state.editTarget.type === 'phrase-group') {
-    state.HD.phrases[state.editTarget.gi] = val;
-  } else if (state.editTarget.type === 'new-phrase-group') {
-    if (!Array.isArray(state.HD.phrases)) state.HD.phrases = [];
-    const taken = takenGroupIds(state.HD);
-    if (!val.id || taken.has(val.id)) val.id = newId('phr-', taken);
-    if (!Array.isArray(val.items)) val.items = [];
-    state.HD.phrases.push(val);
-  } else if (state.editTarget.type === 'phrase') {
-    state.HD.phrases[state.editTarget.gi].items[state.editTarget.pi] = val;
-  } else {
-    state.HD.trip = val;
-    updateHeader();
-  }
+  const target = state.editTarget;
+  const { at, add } = EDIT_TARGETS[target.type];
+  if (add) add(target, val);
+  else if (at) { const [list, i] = at(target); list[i] = val; }
+  else { state.HD.trip = val; updateHeader(); }
   persist();
   // Re-render first, then close: closeEdit restores focus to the control that
   // opened the modal, which only exists once the view has been redrawn.
@@ -591,32 +611,11 @@ export function saveEdit() {
 export function deleteEdit() {
   const t = state.editTarget;
   if (!t) return;
-  if (t.type === 'segment') {
-    const seg = state.HD.segments[t.idx];
-    if (!confirm(`Delete "${seg.name || seg.operator || 'this segment'}"? This cannot be undone.`)) return;
-    state.HD.segments.splice(t.idx, 1);
-  } else if (t.type === 'list') {
-    const list = state.HD.lists[t.li];
-    const n = (list.items || []).length;
-    if (!confirm(`Delete the list "${list.name || 'this list'}"${n ? ` and its ${n} item${n === 1 ? '' : 's'}` : ''}? `
-      + 'Segments scheduled from it stay on the itinerary. This cannot be undone.')) return;
-    state.HD.lists.splice(t.li, 1);
-  } else if (t.type === 'list-item') {
-    const item = state.HD.lists[t.li].items[t.ii];
-    if (!confirm(`Delete "${item.name || 'this item'}"?`
-      + (item.segment_id ? ' The segment it was scheduled into stays on the itinerary.' : '')
-      + ' This cannot be undone.')) return;
-    state.HD.lists[t.li].items.splice(t.ii, 1);
-  } else if (t.type === 'phrase-group') {
-    const group = state.HD.phrases[t.gi];
-    const n = (group.items || []).length;
-    if (!confirm(`Delete the phrase group "${group.name || 'this group'}"${n ? ` and its ${n} phrase${n === 1 ? '' : 's'}` : ''}? This cannot be undone.`)) return;
-    state.HD.phrases.splice(t.gi, 1);
-  } else if (t.type === 'phrase') {
-    const phrase = state.HD.phrases[t.gi].items[t.pi];
-    if (!confirm(`Delete "${phrase.text || 'this phrase'}"? This cannot be undone.`)) return;
-    state.HD.phrases[t.gi].items.splice(t.pi, 1);
-  } else return;
+  const { at, confirm: question } = EDIT_TARGETS[t.type];
+  if (!at) return;
+  const [list, i] = at(t);
+  if (!confirm(question(list[i]))) return;
+  list.splice(i, 1);
   persist();
   refreshAfterChange(); // before closeEdit, which restores focus — see saveEdit
   closeEdit();
