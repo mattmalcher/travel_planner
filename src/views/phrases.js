@@ -14,6 +14,7 @@ import { persist } from '../store.js';
 import { esc } from '../lib/escape.js';
 import { linkify } from '../lib/linkify.js';
 import { newId } from '../lib/ids.js';
+import { groupIndex } from '../lib/collection.js';
 import {
   phraseCount, untranslated, takenPhraseIds,
   deleteMessage, restoreMessage, addMessage,
@@ -35,7 +36,7 @@ export function phraseIcon(kind) {
 
 // One level of undo for the inline delete, held (with the document it came
 // from) until the next change to any group. The Lists view keeps its own.
-let undo = null; // { hd, gi, pi, phrase }
+let undo = null; // { hd, group, pi, phrase }
 
 /** Delete a phrase outright — no confirm, because the Undo chip below the
     group costs one click and keeps everything the phrase held. The row focus
@@ -46,7 +47,7 @@ export function deletePhrase(gi, pi) {
   const group = state.HD.phrases[gi];
   if (!group || !Array.isArray(group.items)) return;
   const [phrase] = group.items.splice(pi, 1);
-  undo = phrase ? { hd: state.HD, gi, pi, phrase } : null;
+  undo = phrase ? { hd: state.HD, group, pi, phrase } : null;
   persist();
   keepFocus(renderPhrases, `ph-undo:${gi}`, `ph-add:${gi}`);
   if (phrase) announce(deleteMessage(phrase));
@@ -56,7 +57,8 @@ export function deletePhrase(gi, pi) {
     the Undo button it was on does not survive the redraw. */
 export function undoDeletePhrase() {
   if (!undo) return;
-  const { gi, pi, phrase } = undo;
+  const { pi, phrase } = undo;
+  const gi = groupIndex(state.HD.phrases, undo.group);
   const group = state.HD.phrases[gi];
   if (group) {
     if (!Array.isArray(group.items)) group.items = [];
@@ -121,7 +123,7 @@ function phraseRow(phrase, gi, pi) {
 
 /** The undo offer, shown in the group the deleted phrase came from. */
 function undoRow(gi) {
-  if (!__H_EDIT__ || !undo || undo.gi !== gi) return '';
+  if (!__H_EDIT__ || !undo || groupIndex(state.HD.phrases, undo.group) !== gi) return '';
   return `<div class="hli-undo">
     <span>Deleted “${esc(undo.phrase.text || 'phrase')}”</span>
     <button class="hli-chip" data-focus="ph-undo:${gi}" onclick="hPhraseUndo()"><i class="ti ti-arrow-back-up" aria-hidden="true"></i> Undo</button>
@@ -152,7 +154,8 @@ export function renderPhrases() {
   const HD = state.HD;
   const groups = (HD && Array.isArray(HD.phrases)) ? HD.phrases : [];
   const box = document.getElementById('hvphrases');
-  if (undo && undo.hd !== HD) undo = null; // a different itinerary was loaded
+  // A different itinerary was loaded, or the group the phrase came from is gone.
+  if (undo && (undo.hd !== HD || groupIndex(groups, undo.group) < 0)) undo = null;
   if (!groups.length) {
     box.innerHTML = `<div class="hempty">
       No phrases yet. A phrasebook holds things you want to be able to say — greetings, ordering food,

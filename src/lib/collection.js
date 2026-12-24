@@ -29,5 +29,12 @@ export function itemIds(doc, key) {
   return out;
 }
 
+/** Where `group` sits in `groups` now, or -1. Matched by object, else by id: an
+    edit in the modal replaces the object, and deleting another group moves it. */
+export function groupIndex(groups, group) {
+  const at = arr(groups).indexOf(group);
+  return at >= 0 || !group || !group.id ? at : arr(groups).findIndex(g => g && g.id === group.id);
+}
+
 /** "1 item" / "3 phrases" — the counted half of a live-region sentence. */
 export const plural = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;

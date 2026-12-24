@@ -290,6 +290,24 @@ test.describe('Editing lists by hand', () => {
     });
   });
 
+  test('Undo follows its list when an earlier one is deleted, and goes when its own is', async ({ page }) => {
+    page.on('dialog', d => d.accept());
+    await page.click('#hedit-toggle');
+    const cards = page.locator('#hvlists .hseg');
+    const deleteList = async card => {
+      await card.getByRole('button', { name: /^Edit list/ }).click();
+      await page.click('#hedit-del');
+    };
+    await cards.nth(1).getByRole('button', { name: 'Delete item' }).click();
+    await deleteList(cards.first());
+    await cards.first().getByRole('button', { name: 'Undo' }).click();
+    expect((await savedDoc(page)).lists.map(l => [l.id, l.items.map(i => i.id)])).toEqual([['list-packing', ['li-4']]]);
+
+    await cards.first().getByRole('button', { name: 'Delete item' }).click();
+    await deleteList(cards.first());
+    await expect(page.locator('#hvlists .hli-undo')).toHaveCount(0);
+  });
+
   test('deleting a promoted item leaves its segment alone; the next change retires the undo', async ({ page }) => {
     await page.click('#hedit-toggle');
     const food = page.locator('#hvlists .hseg').first();

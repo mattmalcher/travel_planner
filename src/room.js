@@ -100,9 +100,12 @@ export async function pushRoom({ quiet = false } = {}) {
   const id = tripId();
   const room = readRoom(store, id);
   if (!state.HD || !canWrite(room)) return false;
-  const { id: rid, encKey, token } = await deriveRoom(room.k);
+  // Taken before the first await: opening another trip mid-push must not put
+  // that trip's document in this one's room.
   const payload = shareDocument(state.HD, H_SCHEMA_VERSION);
-  const bytes = await encryptWith(JSON.stringify(payload), encKey);
+  const text = JSON.stringify(payload);
+  const { id: rid, encKey, token } = await deriveRoom(room.k);
+  const bytes = await encryptWith(text, encKey);
   let result;
   try {
     result = await putRoom(rid, bytes, token, room.etag);
@@ -145,6 +148,9 @@ export async function pullRoom() {
   if (etag === room.etag) return; // the version we already have
   let doc;
   try { doc = parseShareDocument(await decryptShare(bytes, room.enc)); } catch (e) { return; }
+  // The user may have opened another trip while that was in flight. This
+  // version belongs to the trip it was asked for, whose next pull will find it.
+  if (tripId() !== id) return;
   const incoming = importKind(doc).doc;
   const act = pullAction(incoming, state.HD, room);
   if (act.action === 'drop') return;

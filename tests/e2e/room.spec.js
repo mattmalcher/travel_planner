@@ -319,6 +319,46 @@ test.describe('Live sharing', () => {
     await other.close();
   });
 
+  test('an update that arrives after switching trips leaves the open one alone', async ({ page }) => {
+    const store = await routeStore(page);
+    await page.goto('/holiday_itinerary_viewer.html');
+    await upload(page, itinerary('Orbit City'));
+    await openSheet(page);
+    await linkFrom(page, () => sheetButton(page, 'Share live').click());
+    const room = await savedRoom(page);
+    const [first] = await savedIndex(page);
+
+    // What another device would have pushed: the same trip, a later revision.
+    const { encryptWith } = await import('../../src/lib/share-crypto.js');
+    const newer = { ...itinerary('Orbit City Redux'), trip_id: first.trip_id, rev: first.rev + 1 };
+    const bytes = Buffer.from(await encryptWith(JSON.stringify(newer), room.enc));
+    store.blobs.set(room.id, { ...store.blobs.get(room.id), bytes });
+
+    await page.evaluate(doc => globalThis.hload(doc), itinerary('Moon Base'));
+    await expect(page.locator('#htname')).toHaveText('Moon Base');
+
+    // Hold the read open across the switch.
+    let release;
+    const held = new Promise(r => { release = r; });
+    await page.route(`${STORE}/${room.id}`, async route => { await held; await route.fallback(); });
+    await page.evaluate(id => globalThis.hLibSwitch(id), first.trip_id);
+    const asked = page.waitForRequest(`${STORE}/${room.id}`);
+    const answered = page.waitForResponse(`${STORE}/${room.id}`);
+    await openSheet(page);
+    await asked;
+    const other = (await savedIndex(page)).find(t => t.name === 'Moon Base');
+    await page.evaluate(id => globalThis.hLibSwitch(id), other.trip_id);
+    release();
+    await (await answered).finished();
+    await page.waitForTimeout(300); // long enough to decrypt and, before the fix, load
+    await expect(page.locator('#htname')).toHaveText('Moon Base');
+
+    // Nothing was lost: going back to the shared trip and pulling lands it.
+    await page.evaluate(id => globalThis.hLibSwitch(id), first.trip_id);
+    await page.evaluate(() => globalThis.hShareOpen());
+    await expect(page.locator('#htname')).toHaveText('Orbit City Redux');
+  });
+
   test('a clean update waits out an open edit modal rather than landing under it', async ({ page, context }) => {
     const store = await routeStore(page);
     await page.goto('/holiday_itinerary_viewer.html');
