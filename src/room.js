@@ -49,7 +49,7 @@ import { shareDocument, parseShareDocument, parseRoom, writerUrl, viewerUrl } fr
 import {
   hasShareStore, putRoom, getShare, deleteRoom, SHARE_TTL_DAYS,
 } from './share-store.js';
-import { shareToast, shareDoc, copyLink } from './share.js';
+import { shareToast, shareDoc, copyLink, systemShare } from './share.js';
 import { renderRoom, renderShareSheet, currentRoom, letThemEdit } from './views/room.js';
 
 export { renderRoom } from './views/room.js';
@@ -392,11 +392,20 @@ async function handOver(room, wantsEdit) {
   const note = wantsEdit
     ? `Edit link copied. Whoever opens it can change this trip — and so can anyone they forward it to. It works for ${SHARE_TTL_DAYS} days after your last update.`
     : `Live link copied. It shows this trip as you last updated it, and keeps up with later updates for ${SHARE_TTL_DAYS} days after each one.`;
-  if (navigator.share) {
-    try { await navigator.share({ title: name, text: `${name} — itinerary`, url }); shareToast(note); return; }
-    catch (e) { if (e && e.name === 'AbortError') return; }
-  }
-  await copyLink(url, false, note);
+  const outcome = await systemShare(name, url);
+  if (outcome === 'sent') shareToast(note);
+  else if (outcome === 'unavailable') await copyLink(url, false, note);
+}
+
+/** Delete the stored copy, if this device may. A failure is not reported: both
+    callers forget the key whatever the network said, and a blob that could not
+    be deleted expires by itself. */
+async function deleteStored(room) {
+  if (!canWrite(room)) return;
+  try {
+    const { token } = await deriveRoom(room.k);
+    await deleteRoom(room.id, token);
+  } catch (e) { /* see above */ }
 }
 
 /** Stop sharing: delete the blob **and forget the key**. Forgetting is not
@@ -409,12 +418,7 @@ export async function roomStop() {
   if (!confirm(canWrite(room)
     ? 'Stop sharing this trip? Every link already sent stops working, and your copy here is unaffected.'
     : 'Stop following the shared copy? Your copy of the trip stays here.')) return;
-  if (canWrite(room)) {
-    try {
-      const { token } = await deriveRoom(room.k);
-      await deleteRoom(room.id, token);
-    } catch (e) { /* the record goes either way — see below */ }
-  }
+  await deleteStored(room);
   // Forgotten locally whatever the network said. A key kept for a blob we
   // believe is gone is the one state that cannot be recovered from: the next
   // push would quietly re-create the room somebody just asked to end.
@@ -434,14 +438,7 @@ export async function roomStop() {
 export async function roomReset() {
   if (!confirm('Reset sharing? Every link already sent stops working, and you get a new one to send.')) return;
   const id = tripId();
-  const room = readRoom(store, id);
-  if (room && canWrite(room)) {
-    try {
-      const { token } = await deriveRoom(room.k);
-      await deleteRoom(room.id, token);
-    } catch (e) { /* a blob we cannot delete still becomes unreachable: the new
-                     room has a different id, and the old one expires */ }
-  }
+  await deleteStored(readRoom(store, id));
   forgetRoom(store, id);
   state.roomWaiting = null;
   const fresh = await startRoom();

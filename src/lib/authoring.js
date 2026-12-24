@@ -29,21 +29,24 @@ export const TOOLS = [
   { name: 'remove_phrase_group', description: 'Remove the phrasebook group with the given id (its phrases go with it).', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
 ];
 
-/* --- the three entity families (segments, lists, phrase groups) need the same
-       four things: a read-before-edit guard, a wrong-id error, id assignment
-       and a schema check. Each is written once here and described per family
-       below, so a fourth family is one more FAMILIES entry rather than four
-       more copies. --- */
+/* --- the three entity families (segments, lists, phrase groups) share their
+       get, add, patch and remove tools, and what those need: a
+       read-before-edit guard, a wrong-id error, id assignment and a schema
+       check. Each is written once and described per family below. `op` is the
+       suffix of the family's change kinds, which the diff preview reads;
+       `item`/`itemPrefix` are for families whose entries hold items. --- */
 
 const FAMILIES = {
   segments: {
-    kind: 'segment', getTool: 'get_segment', knownLabel: 'Known ids',
+    kind: 'segment', patchLabel: 'patched segment', getTool: 'get_segment', knownLabel: 'Known ids',
+    arg: 'segment', validator: 'segment', prefix: 'seg-', op: '',
     loses: 'it has fields the digest does not show, which an unread edit could lose',
   },
   // Lists (issue #40): same id-assignment and read-before-edit rules as
   // segments, applied to the lists array and its items.
   lists: {
     kind: 'list', getTool: 'get_list', knownLabel: 'Known list ids',
+    arg: 'list', validator: 'list', prefix: 'list-', op: '-list', item: 'item', itemPrefix: 'li-',
     loses: 'items carry fields the digest does not show (note, url), which an unread edit could lose',
   },
   // Phrases (issue #75): the list rules again, over doc.phrases. A phrase
@@ -51,9 +54,14 @@ const FAMILIES = {
   // machinery is the same shape — only the branch of the document differs.
   phrases: {
     kind: 'phrase group', getTool: 'get_phrase_group', knownLabel: 'Known phrase group ids',
+    arg: 'group', validator: 'phraseGroup', prefix: 'phr-', op: '-phrases', item: 'phrase', itemPrefix: 'ph-',
     loses: 'its phrases carry a note field the digest does not show, which an unread edit could lose',
   },
 };
+
+/** Which family each shared tool works on, and how: name → [verb, family]. */
+const FAMILY_TOOLS = new Map(Object.entries({ segments: 'segment', lists: 'list', phrases: 'phrase_group' })
+  .flatMap(([family, noun]) => ['get', 'add', 'patch', 'remove'].map(verb => [`${verb}_${noun}`, [verb, family]])));
 
 /** An empty read-before-edit record, one id set per family. A host resets it
     whenever the model loses sight of what it read (the app: every turn). */
@@ -160,33 +168,49 @@ export function applyTool(doc, call, { validators = {}, reads = null } = {}) {
     return { doc, reads: nextReads, result, op: null };
   };
 
-  try {
-    if (name === 'get_segment') return get('segments');
-    if (name === 'get_list') return get('lists');
-    if (name === 'get_phrase_group') return get('phrases');
+  const add = family => {
+    const f = FAMILIES[family], all = entries(doc, family);
+    const entry = objArg(args, f.arg);
+    // A missing id gets one assigned; a colliding id is overridden rather
+    // than silently creating a duplicate that later edits-by-id would reach
+    // nondeterministically. Assigned ids carry a random suffix (issue #41,
+    // see lib/ids.js), so a hallucinated id misses and errors loudly.
+    if (!entry.id || all.some(e => e && e.id === entry.id)) entry.id = newId(f.prefix, new Set(all.map(e => e && e.id)));
+    if (f.itemPrefix) assignIds(entry, all, f.itemPrefix);
+    const bad = schemaError(validators[f.validator], f.kind, entry); if (bad) return fail(bad);
+    const itemIds = f.itemPrefix ? (entry.items || []).map(it => it && it.id).filter(Boolean) : [];
+    // The model authored it in full, so it may edit it without a read.
+    return done(family, [...all, entry], { kind: 'add' + f.op, after: entry },
+      `OK — created ${f.kind} "${entry.id}"${itemIds.length ? ` with ${f.item} ids ${itemIds.join(', ')}` : ''}. `
+        + (f.itemPrefix ? 'Use these ids for any further edits.' : 'Use this id for any further edits to it.'),
+      withRead(reads, family, entry.id));
+  };
 
-    if (name === 'add_segment') {
-      const segments = entries(doc, 'segments');
-      const seg = objArg(args, 'segment');
-      // A missing id gets one assigned; a colliding id is overridden rather
-      // than silently creating a duplicate that later edits-by-id would reach
-      // nondeterministically. Assigned ids carry a random suffix (issue #41,
-      // see lib/ids.js), so a hallucinated id misses and errors loudly.
-      if (!seg.id || segments.some(s => s && s.id === seg.id)) seg.id = newId('seg-', new Set(segments.map(s => s && s.id)));
-      const bad = schemaError(validators.segment, 'segment', seg); if (bad) return fail(bad);
-      // The model authored it in full, so it may edit it without a read.
-      return done('segments', [...segments, seg], { kind: 'add', after: seg },
-        'OK — created segment "' + seg.id + '". Use this id for any further edits to it.', withRead(reads, 'segments', seg.id));
+  const patch = family => {
+    const f = FAMILIES[family], all = entries(doc, family);
+    const idx = all.findIndex(e => e && e.id === args.id);
+    if (idx < 0) return fail(noSuchId(family, all, args.id));
+    const unread = guardRead(reads, family, args.id); if (unread) return fail(unread);
+    // Copied because an unpatched items array is still the document's own.
+    const entry = structuredClone(mergePatch(all[idx], objArg(args, 'changes')));
+    if (f.itemPrefix) assignIds(entry, replaceAt(all, idx, entry), f.itemPrefix);
+    const bad = schemaError(validators[f.validator], f.patchLabel || f.kind, entry); if (bad) return fail(bad);
+    return done(family, replaceAt(all, idx, entry), { kind: 'update' + f.op, id: args.id, before: all[idx], after: entry });
+  };
+
+  const remove = family => {
+    const all = entries(doc, family);
+    const idx = all.findIndex(e => e && e.id === args.id);
+    if (idx < 0) return fail(noSuchId(family, all, args.id));
+    return done(family, all.filter((_, j) => j !== idx), { kind: 'remove' + FAMILIES[family].op, id: args.id, before: all[idx] });
+  };
+
+  try {
+    if (FAMILY_TOOLS.has(name)) {
+      const [verb, family] = FAMILY_TOOLS.get(name);
+      return { get, add, patch, remove }[verb](family);
     }
-    if (name === 'patch_segment') {
-      const segments = entries(doc, 'segments');
-      const idx = segments.findIndex(s => s && s.id === args.id);
-      if (idx < 0) return fail(noSuchId('segments', segments, args.id));
-      const unread = guardRead(reads, 'segments', args.id); if (unread) return fail(unread);
-      const seg = mergePatch(segments[idx], objArg(args, 'changes'));
-      const bad = schemaError(validators.segment, 'patched segment', seg); if (bad) return fail(bad);
-      return done('segments', replaceAt(segments, idx, seg), { kind: 'update', id: args.id, before: segments[idx], after: seg });
-    }
+    // Segments alone can be replaced whole.
     if (name === 'update_segment') {
       const segments = entries(doc, 'segments');
       const seg = objArg(args, 'segment');
@@ -199,69 +223,6 @@ export function applyTool(doc, call, { validators = {}, reads = null } = {}) {
       // A replacement may carry a new id, which counts as read.
       return done('segments', replaceAt(segments, idx, seg), { kind: 'update', id: args.id, before: segments[idx], after: seg },
         undefined, withRead(reads, 'segments', seg.id));
-    }
-    if (name === 'remove_segment') {
-      const segments = entries(doc, 'segments');
-      const idx = segments.findIndex(s => s && s.id === args.id);
-      if (idx < 0) return fail(noSuchId('segments', segments, args.id));
-      return done('segments', segments.filter((_, j) => j !== idx), { kind: 'remove', id: args.id, before: segments[idx] });
-    }
-
-    if (name === 'add_list') {
-      const lists = entries(doc, 'lists');
-      const list = objArg(args, 'list');
-      if (!list.id || lists.some(l => l && l.id === list.id)) list.id = newId('list-', new Set(lists.map(l => l && l.id)));
-      assignIds(list, lists, 'li-');
-      const bad = schemaError(validators.list, 'list', list); if (bad) return fail(bad);
-      const itemIds = (list.items || []).map(it => it && it.id).filter(Boolean);
-      return done('lists', [...lists, list], { kind: 'add-list', after: list },
-        'OK — created list "' + list.id + '"' + (itemIds.length ? ' with item ids ' + itemIds.join(', ') : '') + '. Use these ids for any further edits.',
-        withRead(reads, 'lists', list.id));
-    }
-    if (name === 'patch_list') {
-      const lists = entries(doc, 'lists');
-      const idx = lists.findIndex(l => l && l.id === args.id);
-      if (idx < 0) return fail(noSuchId('lists', lists, args.id));
-      const unread = guardRead(reads, 'lists', args.id); if (unread) return fail(unread);
-      // Copied because an unpatched items array is still the document's own.
-      const list = structuredClone(mergePatch(lists[idx], objArg(args, 'changes')));
-      assignIds(list, replaceAt(lists, idx, list), 'li-');
-      const bad = schemaError(validators.list, 'list', list); if (bad) return fail(bad);
-      return done('lists', replaceAt(lists, idx, list), { kind: 'update-list', id: args.id, before: lists[idx], after: list });
-    }
-    if (name === 'remove_list') {
-      const lists = entries(doc, 'lists');
-      const idx = lists.findIndex(l => l && l.id === args.id);
-      if (idx < 0) return fail(noSuchId('lists', lists, args.id));
-      return done('lists', lists.filter((_, j) => j !== idx), { kind: 'remove-list', id: args.id, before: lists[idx] });
-    }
-
-    if (name === 'add_phrase_group') {
-      const groups = entries(doc, 'phrases');
-      const group = objArg(args, 'group');
-      if (!group.id || groups.some(g => g && g.id === group.id)) group.id = newId('phr-', new Set(groups.map(g => g && g.id)));
-      assignIds(group, groups, 'ph-');
-      const bad = schemaError(validators.phraseGroup, 'phrase group', group); if (bad) return fail(bad);
-      const phraseIds = (group.items || []).map(p => p && p.id).filter(Boolean);
-      return done('phrases', [...groups, group], { kind: 'add-phrases', after: group },
-        'OK — created phrase group "' + group.id + '"' + (phraseIds.length ? ' with phrase ids ' + phraseIds.join(', ') : '') + '. Use these ids for any further edits.',
-        withRead(reads, 'phrases', group.id));
-    }
-    if (name === 'patch_phrase_group') {
-      const groups = entries(doc, 'phrases');
-      const idx = groups.findIndex(g => g && g.id === args.id);
-      if (idx < 0) return fail(noSuchId('phrases', groups, args.id));
-      const unread = guardRead(reads, 'phrases', args.id); if (unread) return fail(unread);
-      const group = structuredClone(mergePatch(groups[idx], objArg(args, 'changes')));
-      assignIds(group, replaceAt(groups, idx, group), 'ph-');
-      const bad = schemaError(validators.phraseGroup, 'phrase group', group); if (bad) return fail(bad);
-      return done('phrases', replaceAt(groups, idx, group), { kind: 'update-phrases', id: args.id, before: groups[idx], after: group });
-    }
-    if (name === 'remove_phrase_group') {
-      const groups = entries(doc, 'phrases');
-      const idx = groups.findIndex(g => g && g.id === args.id);
-      if (idx < 0) return fail(noSuchId('phrases', groups, args.id));
-      return done('phrases', groups.filter((_, j) => j !== idx), { kind: 'remove-phrases', id: args.id, before: groups[idx] });
     }
 
     if (name === 'patch_trip' || name === 'update_trip') {

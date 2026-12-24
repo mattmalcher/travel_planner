@@ -3,6 +3,7 @@
 // and payment sums. Pure — takes a HolidayItinerary
 // document, returns an array of human-readable warning strings. These are
 // advisory (a warned document still loads); run them after schema validation.
+import { arr } from './collection.js';
 import { danglingListRefs } from './lists.js';
 
 /** Two-decimal tolerance for comparing payment sums to a declared total. */
@@ -13,6 +14,25 @@ const SUM_TOLERANCE = 0.005;
     prefixed the same way, and the two must not drift. */
 export function segLabel(seg, i) {
   return (seg && seg.id) ? `segment "${seg.id}"` : `segment ${i + 1}`;
+}
+
+/** Duplicate ids in a list-shaped branch of the document: group ids unique
+    within it, item ids unique across all its groups. */
+function duplicateIds(groups, kind, itemKind, scope) {
+  const out = [], groupIds = new Set(), itemIds = new Set();
+  for (const group of arr(groups)) {
+    if (!group) continue;
+    if (group.id) {
+      if (groupIds.has(group.id)) out.push(`duplicate ${kind} id "${group.id}" — edits by id will only ever reach the first match`);
+      groupIds.add(group.id);
+    }
+    for (const item of arr(group.items)) {
+      if (!item || !item.id) continue;
+      if (itemIds.has(item.id)) out.push(`duplicate ${itemKind} id "${item.id}" — ${scope}`);
+      itemIds.add(item.id);
+    }
+  }
+  return out;
 }
 
 export function lintItinerary(doc) {
@@ -82,40 +102,14 @@ export function lintItinerary(doc) {
   // Lists (issue #40): list ids unique, item ids unique across the whole
   // document (AI edits address items by id), promoted items point at a real
   // segment.
-  const listIds = new Set();
-  const itemIds = new Set();
-  (Array.isArray(doc.lists) ? doc.lists : []).forEach(list => {
-    if (!list) return;
-    if (list.id) {
-      if (listIds.has(list.id)) warnings.push(`duplicate list id "${list.id}" — edits by id will only ever reach the first match`);
-      listIds.add(list.id);
-    }
-    (Array.isArray(list.items) ? list.items : []).forEach(item => {
-      if (!item || !item.id) return;
-      if (itemIds.has(item.id)) warnings.push(`duplicate list item id "${item.id}" — item ids must be unique across all lists`);
-      itemIds.add(item.id);
-    });
-  });
+  warnings.push(...duplicateIds(doc.lists, 'list', 'list item', 'item ids must be unique across all lists'));
   for (const d of danglingListRefs(doc))
     warnings.push(`list "${d.listId}": item "${d.itemId}" was scheduled as segment "${d.segmentId}" which no longer exists`);
 
   // Phrases (issue #75): group ids unique, phrase ids unique across the whole
   // phrasebook (the AI tools address a phrase by id alone). Nothing to dangle
   // — a phrase points at nothing.
-  const groupIds = new Set();
-  const phraseIds = new Set();
-  (Array.isArray(doc.phrases) ? doc.phrases : []).forEach(group => {
-    if (!group) return;
-    if (group.id) {
-      if (groupIds.has(group.id)) warnings.push(`duplicate phrase group id "${group.id}" — edits by id will only ever reach the first match`);
-      groupIds.add(group.id);
-    }
-    (Array.isArray(group.items) ? group.items : []).forEach(phrase => {
-      if (!phrase || !phrase.id) return;
-      if (phraseIds.has(phrase.id)) warnings.push(`duplicate phrase id "${phrase.id}" — phrase ids must be unique across all phrase groups`);
-      phraseIds.add(phrase.id);
-    });
-  });
+  warnings.push(...duplicateIds(doc.phrases, 'phrase group', 'phrase', 'phrase ids must be unique across all phrase groups'));
 
   return warnings;
 }

@@ -87,17 +87,23 @@ export async function shareDoc(doc) {
       + 'truncate — the person opening it would get a broken link rather than the trip. '
       + 'Send it anyway?')) return;
   }
-  if (navigator.share) {
-    try {
-      await navigator.share({ title: name, text: `${name} — itinerary`, url });
-      return;
-    } catch (e) {
-      // A cancelled share sheet is a decision, not a failure. Anything else
-      // (a platform that won't take a URL this long) falls back to the copy.
-      if (e && e.name === 'AbortError') return;
-    }
+  if (await systemShare(name, url) === 'unavailable') await copyLink(url, hosted);
+}
+
+/**
+ * Offer a link to the system share sheet: 'sent', 'cancelled', or
+ * 'unavailable' when there is no sheet or it won't take this link, which is
+ * the caller's cue to copy it instead. A cancelled sheet is a decision, not a
+ * failure, so it never falls back.
+ */
+export async function systemShare(name, url) {
+  if (!navigator.share) return 'unavailable';
+  try {
+    await navigator.share({ title: name, text: `${name} — itinerary`, url });
+    return 'sent';
+  } catch (e) {
+    return e && e.name === 'AbortError' ? 'cancelled' : 'unavailable';
   }
-  await copyLink(url, hosted);
 }
 
 /**
