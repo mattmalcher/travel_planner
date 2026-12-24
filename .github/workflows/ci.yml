@@ -10,7 +10,9 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: that is now 26.04, where the Playwright version in
+    # package-lock.json cannot install a browser.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
