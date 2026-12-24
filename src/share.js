@@ -26,7 +26,7 @@
  * offline, on `file://` and in a build with no store configured, so both
  * directions stay first-class here.
  */
-import { state, H_SCHEMA_VERSION } from './state.js';
+import { H_SCHEMA_VERSION } from './state.js';
 import { loadUpload, loadSaved, showUploadWarning } from './app.js';
 import { revisionDoc } from './store.js';
 import { renderRecent } from './views/library.js';
@@ -45,12 +45,6 @@ import { hasShareStore, putShare, getShare, SHARE_TTL_DAYS } from './share-store
 import { roomDocument, renderRoom } from './room.js';
 
 /* --- producing ----------------------------------------------------------- */
-
-/** Share the open trip — the document as it stands, including edits made
-    since it was last downloaded, which is the point of sharing a link. */
-export function shareTrip() {
-  return state.HD ? shareDoc(state.HD) : Promise.resolve();
-}
 
 /** Share one revision out of a trip's history, next to its Download. */
 export async function shareRevision(tripId, rev) {

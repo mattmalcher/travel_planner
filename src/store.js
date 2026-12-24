@@ -105,7 +105,6 @@ export function recordSuperseded(doc) {
 
 export function savedTrips() { return readIndex(store); }
 export function savedTrip(tripId) { return readDoc(store, tripId); }
-export function currentTrip() { return currentTripId(store); }
 export function revisions(tripId) { return readHistory(store, tripId); }
 
 /** The document behind one history entry (decompressing it), or null. */

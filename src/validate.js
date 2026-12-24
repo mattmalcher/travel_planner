@@ -90,7 +90,6 @@ export function setupValidation() {
   try {
     const schema = JSON.parse(SCHEMA_TEXT);
     window.hSchemaText = SCHEMA_TEXT;
-    window.hSchemaVersion = schema.version;
 
     // One ajv instance, also built on first use — nothing below compiles
     // anything until someone actually validates (see lazy() above).

@@ -52,7 +52,7 @@ import {
 import { shareToast, shareDoc, copyLink } from './share.js';
 import { renderRoom, renderShareSheet, currentRoom, letThemEdit } from './views/room.js';
 
-export { renderRoom, currentRoom, canShareLive } from './views/room.js';
+export { renderRoom } from './views/room.js';
 
 const store = __H_SHARE__ ? localStorage : null;
 
@@ -368,7 +368,6 @@ export function sendCopy() {
   shareClose();
   return state.HD ? shareDoc(state.HD) : Promise.resolve();
 }
-
 
 /** Start sharing live, then hand over whichever half of the room the checkbox
     asked for. */
