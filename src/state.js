@@ -35,8 +35,3 @@ export const H_SCHEMA_VERSION = '__H_SCHEMA_VERSION__';
 export function major(v) {
   return String(v || '').split('.')[0];
 }
-
-/* persist() used to live here, writing the single `hItinerary` slot. It moved
-   to store.js when that slot became a library of trips (issue #80) — saving
-   now needs a clock, an encoder and the library's index, none of which belong
-   in the state object. */

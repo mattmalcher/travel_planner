@@ -34,8 +34,7 @@ const schema = JSON.parse(readFileSync(schemaPath, 'utf8'));
 if (!schema.version) throw new Error('schema/holiday_itinerary_schema.json has no "version" field');
 
 // The edit modal's form fields are resolved from the schema here rather than
-// from the runtime schema fetch, so the form works on a saved file:// page
-// (issue #65). A LAYOUT path the schema no longer has fails the build.
+// at runtime (issue #65). A LAYOUT path the schema no longer has fails the build.
 //
 // The schema itself is injected the same way, as a JSON string literal that
 // src/validate.js parses. ajv is bundled alongside it, so the upload/share-link
@@ -87,13 +86,26 @@ function markup(html, features) {
   return html;
 }
 
+// The validators serve uploads, edits and AI replies, so a page with none of
+// those never calls them. Swapping the module out drops ajv and the schema
+// text too, which a constant around the call would not: esbuild keeps the ajv
+// import for its side effects.
+const noValidation = {
+  name: 'no-validation',
+  setup(b) {
+    b.onLoad({ filter: /[\\/]src[\\/]validate\.js$/ }, () => ({ contents: 'export function setupValidation() {}' }));
+  },
+};
+
 async function page(features) {
+  const validates = features.library || features.edit || features.ai;
   const bundle = await build({
     entryPoints: [src('main.js')],
     bundle: true,
     format: 'iife',
     minify: true,
     legalComments: 'none',
+    plugins: validates ? [] : [noValidation],
     define: {
       __H_FORM_SPEC__: JSON.stringify(specFromSchema(schema)),
       __H_SCHEMA_TEXT__: JSON.stringify(JSON.stringify(schema)),

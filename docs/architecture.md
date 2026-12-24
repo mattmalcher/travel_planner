@@ -188,7 +188,8 @@ tests/e2e/          Playwright, runs against the BUILT dist/ artifact
   the travel plugin's MCP Apps widget. The host owns the trip and every change
   goes through the chat, so this page has no AI chat, no trip library or
   upload screen, no sharing, no editing and no offline support, and it never
-  touches browser storage. A sandboxed frame without `allow-same-origin`
+  touches browser storage. With nothing to validate, it is also built without
+  ajv and the schema. A sandboxed frame without `allow-same-origin`
   throws on any storage access, and `tests/e2e/embedded.spec.js` checks that
   the page loads that way. The page around it calls
   `window.HolidayViewer.show(doc)` with the trip, and again with each newer
@@ -201,7 +202,7 @@ The planner owns the page; the consuming plugin owns everything around it
 (server registration, resource metadata, deployment settings).
 
 - **Packaging.** `embedded_viewer.html` is one self-contained file: script,
-  styles, schema and the subsetted icon font are inlined. Build it from a
+  styles and the subsetted icon font are inlined. Build it from a
   pinned planner commit (`npm run build`) and serve that file as the UI
   resource. Do not commit it to either repo. The schema version it accepts
   comes from `schema/holiday_itinerary_schema.json` at that commit.

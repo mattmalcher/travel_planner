@@ -33,12 +33,6 @@ export const schema = JSON.parse(readFileSync(SCHEMA_URL, 'utf8'));
 
 /* --- validators, in the same shapes src/validate.js compiles ------------- */
 
-/** Segment type → definition name. Mirrors src/validate.js: a segment is
-    checked against the ONE subschema its type names, because under the oneOf
-    ajv reports every branch's failures and a half-filled event comes back
-    demanding transport's "mode" and "departs" (issue #76). */
-
-
 let compiled = null;
 function validators() {
   if (compiled) return compiled;

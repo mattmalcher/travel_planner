@@ -26,21 +26,29 @@ function groupLabel(group) {
   return (group.name || 'phrases') + (group.language ? ' — ' + group.language : '') + (group.id ? ' (' + group.id + ')' : '');
 }
 
+/* A recorded change's kind is a verb and what it was done to: `add`,
+   `remove-list`, `update-phrases` (the op suffixes in lib/authoring.js). */
+const VERBS = {
+  add: { text: '+ Added', tone: 'success', side: 'after' },
+  remove: { text: '− Removed', tone: 'danger', side: 'before' },
+  update: { text: '~ Updated', tone: 'warning', side: 'after' },
+};
+const THINGS = {
+  segment: opLabel,
+  list: x => 'list ' + listLabel(x),
+  phrases: x => 'phrase group ' + groupLabel(x),
+};
+
+function opLine(o) {
+  const [verb, thing = 'segment'] = o.kind === 'trip' ? ['update', 'trip'] : o.kind.split('-');
+  const v = VERBS[verb];
+  const label = thing === 'trip' ? 'trip details' : THINGS[thing](o[v.side]);
+  return `<div class="hpv-op" style="color:var(--color-text-${v.tone})">${v.text} ${esc(label)}</div>`;
+}
+
 export function showPreview() {
   const v = validateSafe(state.draft);
-  const ops = state.ops.map(o => {
-    if (o.kind === 'add') return `<div class="hpv-op" style="color:var(--color-text-success)">+ Added ${esc(opLabel(o.after))}</div>`;
-    if (o.kind === 'remove') return `<div class="hpv-op" style="color:var(--color-text-danger)">− Removed ${esc(opLabel(o.before))}</div>`;
-    if (o.kind === 'update') return `<div class="hpv-op" style="color:var(--color-text-warning)">~ Updated ${esc(opLabel(o.after))}</div>`;
-    if (o.kind === 'trip') return `<div class="hpv-op" style="color:var(--color-text-warning)">~ Updated trip details</div>`;
-    if (o.kind === 'add-list') return `<div class="hpv-op" style="color:var(--color-text-success)">+ Added list ${esc(listLabel(o.after))}</div>`;
-    if (o.kind === 'remove-list') return `<div class="hpv-op" style="color:var(--color-text-danger)">− Removed list ${esc(listLabel(o.before))}</div>`;
-    if (o.kind === 'update-list') return `<div class="hpv-op" style="color:var(--color-text-warning)">~ Updated list ${esc(listLabel(o.after))}</div>`;
-    if (o.kind === 'add-phrases') return `<div class="hpv-op" style="color:var(--color-text-success)">+ Added phrase group ${esc(groupLabel(o.after))}</div>`;
-    if (o.kind === 'remove-phrases') return `<div class="hpv-op" style="color:var(--color-text-danger)">− Removed phrase group ${esc(groupLabel(o.before))}</div>`;
-    if (o.kind === 'update-phrases') return `<div class="hpv-op" style="color:var(--color-text-warning)">~ Updated phrase group ${esc(groupLabel(o.after))}</div>`;
-    return '';
-  }).join('');
+  const ops = state.ops.map(opLine).join('');
   const details = state.ops.map((o, i) => {
     // An addition has no before and a removal, of whatever kind, no after.
     const body = [o.before, o.after].filter(Boolean).map(x => JSON.stringify(x, null, 2)).join('\n\n→\n\n');

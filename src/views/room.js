@@ -25,7 +25,7 @@ export function currentRoom() {
 
 /** Whether live sharing can work in this build at all. With no store the sheet
     offers "Send a copy" alone, rather than a live option that would fail. */
-export function canShareLive() { return hasShareStore(); }
+function canShareLive() { return hasShareStore(); }
 
 /**
  * What the pill says, as data — so the sheet, the pill and the e2e spec agree

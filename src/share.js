@@ -26,7 +26,7 @@
  * offline, on `file://` and in a build with no store configured, so both
  * directions stay first-class here.
  */
-import { state, H_SCHEMA_VERSION } from './state.js';
+import { H_SCHEMA_VERSION } from './state.js';
 import { loadUpload, loadSaved, showUploadWarning } from './app.js';
 import { revisionDoc } from './store.js';
 import { renderRecent } from './views/library.js';
@@ -45,12 +45,6 @@ import { hasShareStore, putShare, getShare, SHARE_TTL_DAYS } from './share-store
 import { roomDocument, renderRoom } from './room.js';
 
 /* --- producing ----------------------------------------------------------- */
-
-/** Share the open trip — the document as it stands, including edits made
-    since it was last downloaded, which is the point of sharing a link. */
-export function shareTrip() {
-  return state.HD ? shareDoc(state.HD) : Promise.resolve();
-}
 
 /** Share one revision out of a trip's history, next to its Download. */
 export async function shareRevision(tripId, rev) {
@@ -93,17 +87,23 @@ export async function shareDoc(doc) {
       + 'truncate — the person opening it would get a broken link rather than the trip. '
       + 'Send it anyway?')) return;
   }
-  if (navigator.share) {
-    try {
-      await navigator.share({ title: name, text: `${name} — itinerary`, url });
-      return;
-    } catch (e) {
-      // A cancelled share sheet is a decision, not a failure. Anything else
-      // (a platform that won't take a URL this long) falls back to the copy.
-      if (e && e.name === 'AbortError') return;
-    }
+  if (await systemShare(name, url) === 'unavailable') await copyLink(url, hosted);
+}
+
+/**
+ * Offer a link to the system share sheet: 'sent', 'cancelled', or
+ * 'unavailable' when there is no sheet or it won't take this link, which is
+ * the caller's cue to copy it instead. A cancelled sheet is a decision, not a
+ * failure, so it never falls back.
+ */
+export async function systemShare(name, url) {
+  if (!navigator.share) return 'unavailable';
+  try {
+    await navigator.share({ title: name, text: `${name} — itinerary`, url });
+    return 'sent';
+  } catch (e) {
+    return e && e.name === 'AbortError' ? 'cancelled' : 'unavailable';
   }
-  await copyLink(url, hosted);
 }
 
 /**
