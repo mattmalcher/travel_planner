@@ -193,6 +193,8 @@ test.describe('Trip library', () => {
     await closeTrip(page);
 
     await upload(page, doc, 'again.json');
+    // The closed trip's title is still in the hidden page, so wait for the page.
+    await expect(page.locator('#happ')).toBeVisible();
     await expect(page.locator('#hverwarn')).toBeHidden();
     await expect(page.locator('#htname')).toContainText('Paris weekend');
     expect((await savedIndex(page))).toHaveLength(1);

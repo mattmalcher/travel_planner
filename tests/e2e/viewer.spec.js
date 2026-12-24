@@ -853,8 +853,10 @@ test.describe('across a clock change', () => {
       segments: [],
     });
     const days = page.locator('.hgt-day-lbl');
-    await expect(days).toHaveText(['Sat 24 Oct', 'Sun 25 Oct', 'Mon 26 Oct', 'Tue 27 Oct']);
+    // Browsers differ on whether the locale puts a comma after the weekday.
+    const expected = [/^Sat,? 24 Oct$/, /^Sun,? 25 Oct$/, /^Mon,? 26 Oct$/, /^Tue,? 27 Oct$/];
+    await expect(days).toHaveText(expected);
     await page.evaluate(() => globalThis.hGanttToggle());
-    await expect(days).toHaveText(['Sat 24 Oct', 'Sun 25 Oct', 'Mon 26 Oct', 'Tue 27 Oct']);
+    await expect(days).toHaveText(expected);
   });
 });
