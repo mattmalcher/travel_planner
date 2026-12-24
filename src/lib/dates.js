@@ -90,14 +90,14 @@ export function eventInterval(s) {
   return { startMs, endMs: Math.max(endMs, startMs + 60000) };
 }
 
-/** Whole nights between two "YYYY-MM-DD" dates (checkin → checkout). Noon
-    anchors keep the difference DST-proof. Never below zero. */
 /** The last instant of a day: "2026-09-18" → ms at 23:59:59 local. The trip's
     end date is inclusive, so this is where its final day stops. */
 export function endOfDayMs(iso) {
   return new Date(iso + 'T23:59:59').getTime();
 }
 
+/** Whole nights between two "YYYY-MM-DD" dates (checkin → checkout). Noon
+    anchors keep the difference DST-proof. Never below zero. */
 export function nightsBetween(fromIso, toIso) {
   return Math.max(0, Math.round((toMs(toIso, '12:00') - toMs(fromIso, '12:00')) / 86400000));
 }

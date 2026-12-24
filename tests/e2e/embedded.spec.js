@@ -129,3 +129,8 @@ test('the schedule takes its natural height rather than scrolling inside the hos
   expect(await height()).toBe(before);
   expect(errors).toEqual([]);
 });
+
+test('is built without the validator it never calls', async ({ page }) => {
+  await open(page);
+  expect(await page.evaluate(() => [typeof globalThis.hValidate, typeof globalThis.hSchemaText])).toEqual(['undefined', 'undefined']);
+});

@@ -490,7 +490,7 @@ function editErrorText(errors) {
 }
 
 /* Validate the edited value the same way the AI path does (issue #47).
-   Degrades gracefully — {ok:true} — when validate.js failed to load ajv,
+   Degrades gracefully — {ok:true} — when ajv could not compile the schema,
    matching validateSafe in ai/chat.js. For the trip target the whole
    document is validated, but only /trip errors block the save: a
    pre-existing invalid segment elsewhere shouldn't lock trip edits. */

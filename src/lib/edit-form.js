@@ -8,9 +8,8 @@
  * cannot drift from the schema: an unknown path throws at build time.
  *
  * specFromSchema() runs in scripts/build.mjs and its output is baked into the
- * bundle (src/form-spec.js), rather than being derived at runtime from
- * window.hSchemaText, so the form still works on a saved file:// page where
- * the schema fetch never resolves.
+ * bundle (src/form-spec.js), so a path the schema no longer has fails the
+ * build rather than the page.
  *
  * Pure: no DOM, no state. views/edit-form.js renders these descriptors and
  * app.js applies the collected values back onto the edited object.
