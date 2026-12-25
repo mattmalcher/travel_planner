@@ -78,6 +78,19 @@ test.describe('AI assistant (OpenRouter)', () => {
     }, baseItinerary);
   });
 
+  test('the details of a removed list show the list and nothing after it', async ({ page }) => {
+    await page.addInitScript(itin => localStorage.setItem('hItinerary', JSON.stringify(itin)),
+      { ...baseItinerary, lists: [{ id: 'list-1', name: 'Packing', kind: 'packing', items: [] }] });
+    await mockOpenRouter(page, [[toolCall('call_1', 'remove_list', { id: 'list-1' })], 'Done.']);
+    await page.goto('/holiday_itinerary_viewer.html');
+    await page.click('button[title="Edit with AI assistant"]');
+    await page.fill('#hchat-input', 'Drop the packing list');
+    await page.click('#hchat-send');
+    const preview = page.locator('#hchat-preview');
+    await expect(preview).toContainText('Removed list Packing');
+    expect(JSON.parse(await preview.locator('pre').textContent())).toMatchObject({ id: 'list-1' });
+  });
+
   test('adds a segment via tool call, previews it, and applies on confirm', async ({ page }) => {
     const requests = await mockOpenRouter(page, [
       [toolCall('call_1', 'add_segment', { segment: newSegment })],

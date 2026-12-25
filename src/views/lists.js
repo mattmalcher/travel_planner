@@ -14,6 +14,7 @@ import { persist } from '../store.js';
 import { esc, safeUrl } from '../lib/escape.js';
 import { linkify } from '../lib/linkify.js';
 import { newId } from '../lib/ids.js';
+import { groupIndex } from '../lib/collection.js';
 import {
   listProgress, displayOrder, takenItemIds,
   toggleMessage, deleteMessage, restoreMessage, addMessage,
@@ -36,7 +37,7 @@ export function listIcon(kind) {
 // One level of undo for the inline delete: the removed item is held here (with
 // the document it came from, so a fresh itinerary drops it) until the next
 // change to any list. Nothing outside this view reads it.
-let undo = null; // { hd, li, ii, item }
+let undo = null; // { hd, list, ii, item }
 
 /** Toggle an item's done flag in place and persist; only this view changes,
     so no full refreshAfterChange. The whole view is redrawn and the row
@@ -65,7 +66,7 @@ export function deleteListItem(li, ii) {
   const list = state.HD.lists[li];
   if (!list || !Array.isArray(list.items)) return;
   const [item] = list.items.splice(ii, 1);
-  undo = item ? { hd: state.HD, li, ii, item } : null;
+  undo = item ? { hd: state.HD, list, ii, item } : null;
   persist();
   keepFocus(renderLists, `li-undo:${li}`, `li-add:${li}`);
   if (item) announce(deleteMessage(item));
@@ -75,7 +76,8 @@ export function deleteListItem(li, ii) {
     restored item — the Undo button it was on is gone by then. */
 export function undoDeleteListItem() {
   if (!undo) return;
-  const { li, ii, item } = undo;
+  const { ii, item } = undo;
+  const li = groupIndex(state.HD.lists, undo.list);
   const list = state.HD.lists[li];
   if (list) {
     if (!Array.isArray(list.items)) list.items = [];
@@ -175,7 +177,7 @@ function itemRow(item, li, ii, segIds) {
 
 /** The undo offer, shown in the list the deleted item came from. */
 function undoRow(li) {
-  if (!__H_EDIT__ || !undo || undo.li !== li) return '';
+  if (!__H_EDIT__ || !undo || groupIndex(state.HD.lists, undo.list) !== li) return '';
   return `<div class="hli-undo">
     <span>Deleted “${esc(undo.item.name || 'item')}”</span>
     <button class="hli-chip" data-focus="li-undo:${li}" onclick="hListUndo()"><i class="ti ti-arrow-back-up" aria-hidden="true"></i> Undo</button>
@@ -207,7 +209,8 @@ export function renderLists() {
   const HD = state.HD;
   const lists = (HD && Array.isArray(HD.lists)) ? HD.lists : [];
   const box = document.getElementById('hvlists');
-  if (undo && undo.hd !== HD) undo = null; // a different itinerary was loaded
+  // A different itinerary was loaded, or the list the item came from is gone.
+  if (undo && (undo.hd !== HD || groupIndex(lists, undo.list) < 0)) undo = null;
   if (!lists.length) {
     box.innerHTML = `<div class="hempty">
       No lists yet. Lists hold intentions that aren't plans — foods to try, packing, restaurant options.

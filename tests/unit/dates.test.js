@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fmtDate, fmtDayLong, fmtDayShort, fmtDayMonth, fmtStamp, fmtMinutes, timeAgo, toMs, msToIso, eventInterval, endOfDayMs, nightsBetween, DEFAULT_EVENT_TIME, DEFAULT_EVENT_DURATION_MIN } from '../../src/lib/dates.js';
+import { fmtDate, fmtDayLong, fmtDayShort, fmtDayMonth, fmtStamp, fmtMinutes, timeAgo, toMs, msToIso, eventInterval, endOfDayMs, nightsBetween, addDays, daysBetween, DEFAULT_EVENT_TIME, DEFAULT_EVENT_DURATION_MIN } from '../../src/lib/dates.js';
 
 test('fmtDate renders day, short month and year', () => {
   assert.equal(fmtDate('2026-09-18'), '18 Sept 2026');
@@ -109,4 +109,12 @@ test('timeAgo reads the way the trip picker says it (issue #80)', () => {
   assert.equal(timeAgo(new Date(now + 60000).toISOString(), now), 'just now');
   assert.equal(timeAgo(undefined, now), '');
   assert.equal(timeAgo('not a date', now), '');
+});
+
+test('addDays and daysBetween count calendar days, not multiples of 24 hours', () => {
+  assert.equal(addDays('2026-12-31', 1), '2027-01-01');
+  assert.equal(addDays('2026-10-25', 1), '2026-10-26');
+  assert.deepEqual(daysBetween('2026-10-24', '2026-10-27'), ['2026-10-24', '2026-10-25', '2026-10-26', '2026-10-27']);
+  assert.deepEqual(daysBetween('2026-03-28', '2026-03-30'), ['2026-03-28', '2026-03-29', '2026-03-30']);
+  assert.deepEqual(daysBetween('2026-09-18', '2026-09-18'), ['2026-09-18']);
 });

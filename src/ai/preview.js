@@ -50,9 +50,8 @@ export function showPreview() {
   const v = validateSafe(state.draft);
   const ops = state.ops.map(opLine).join('');
   const details = state.ops.map((o, i) => {
-    const body = (o.kind === 'remove')
-      ? JSON.stringify(o.before, null, 2)
-      : (o.before ? JSON.stringify(o.before, null, 2) + '\n\n→\n\n' : '') + JSON.stringify(o.after, null, 2);
+    // An addition has no before and a removal, of whatever kind, no after.
+    const body = [o.before, o.after].filter(Boolean).map(x => JSON.stringify(x, null, 2)).join('\n\n→\n\n');
     return `<details style="margin-top:4px"><summary style="cursor:pointer;font-size:11px;color:var(--color-text-secondary)">details ${i + 1}</summary><pre style="font-size:10px;overflow-x:auto;margin:4px 0">${esc(body)}</pre></details>`;
   }).join('');
   const err = v.ok ? '' : `<div class="hpv-err"><strong>Cannot apply — schema errors remain:</strong>\n${esc(JSON.stringify(v.errors, null, 2))}</div>`;

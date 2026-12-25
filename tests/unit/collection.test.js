@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { arr, groupIds, itemIds, plural } from '../../src/lib/collection.js';
+import { arr, groupIndex, groupIds, itemIds, plural } from '../../src/lib/collection.js';
 
 test('arr tolerates the shapes an unvalidated document can arrive in', () => {
   assert.deepEqual(arr([1, 2]), [1, 2]);
@@ -41,4 +41,13 @@ test('plural agrees with the noun it is given', () => {
   assert.equal(plural(0, 'item'), '0 items');
   assert.equal(plural(1, 'item'), '1 item');
   assert.equal(plural(3, 'phrase'), '3 phrases');
+});
+
+test('groupIndex finds a group by object, then by id once an edit has replaced it', () => {
+  const a = { id: 'a' }, b = { id: 'b' }, noId = { name: 'x' };
+  assert.equal(groupIndex([a, b, noId], noId), 2);
+  assert.equal(groupIndex([{ id: 'b', name: 'renamed' }], b), 0);
+  assert.equal(groupIndex([a], b), -1);
+  assert.equal(groupIndex([{}], noId), -1);
+  assert.equal(groupIndex(undefined, a), -1);
 });

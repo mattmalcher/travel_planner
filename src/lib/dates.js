@@ -102,6 +102,19 @@ export function nightsBetween(fromIso, toIso) {
   return Math.max(0, Math.round((toMs(toIso, '12:00') - toMs(fromIso, '12:00')) / 86400000));
 }
 
+/** The day `n` days after a "YYYY-MM-DD" date. Calendar arithmetic, not
+    multiples of 24 hours: the day the clocks change is 23 or 25 hours long. */
+export function addDays(iso, n) {
+  const d = new Date(iso + 'T12:00:00');
+  d.setDate(d.getDate() + n);
+  return msToIso(d.getTime()).date;
+}
+
+/** Every day from `startIso` to `endIso`, both included. */
+export function daysBetween(startIso, endIso) {
+  return Array.from({ length: nightsBetween(startIso, endIso) + 1 }, (_, i) => addDays(startIso, i));
+}
+
 /** Inverse of toMs: ms timestamp → {date:"YYYY-MM-DD", time:"HH:MM"} in local time. */
 export function msToIso(ms) {
   const d = new Date(ms);

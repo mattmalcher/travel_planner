@@ -5,8 +5,8 @@
 import { state } from '../state.js';
 import { revealSegment } from '../app.js';
 import { esc } from '../lib/escape.js';
-import { toMs, msToIso, fmtMinutes, fmtDayMonth, endOfDayMs, eventInterval, DEFAULT_CHECKIN_FROM, DEFAULT_CHECKOUT_BY } from '../lib/dates.js';
-import { PX_PER_MIN, MIN_BLOCK_PX, linearScale, compactPoints, compactScale, coverageGaps } from '../lib/gantt-layout.js';
+import { toMs, msToIso, fmtMinutes, fmtDayMonth, endOfDayMs, eventInterval, daysBetween, DEFAULT_CHECKIN_FROM, DEFAULT_CHECKOUT_BY } from '../lib/dates.js';
+import { MIN_BLOCK_PX, linearScale, compactPoints, compactScale, coverageGaps } from '../lib/gantt-layout.js';
 import { isDuringTrip } from '../lib/now.js';
 
 const TRANSPORT_COLOR = { train: '#f59e0b', bus: '#10b981', ferry: '#06b6d4', flight: '#8b5cf6', taxi: '#eab308' };
@@ -47,8 +47,6 @@ export function renderGantt() {
   state.ganttBlocks = [];
   const tripStartMs = toMs(HD.trip.start, '00:00');
   const tripEndMs = endOfDayMs(HD.trip.end);
-  const tripStartDate = new Date(HD.trip.start + 'T00:00:00');
-  const numDays = Math.round((toMs(HD.trip.end, '00:00') - tripStartDate.getTime()) / 86400000) + 1;
   const scale = state.ganttCompact
     ? compactScale(compactPoints(HD.trip, HD.segments))
     : linearScale(tripStartMs, tripEndMs);
@@ -97,18 +95,16 @@ export function renderGantt() {
   });
 
   let axisHtml = '', bodyLines = '';
-  for (let d = 0; d < numDays; d++) {
-    const dayDate = new Date(tripStartDate.getTime() + d * 86400000);
-    const dayIso = msToIso(dayDate.getTime()).date;
+  for (const dayIso of daysBetween(HD.trip.start, HD.trip.end)) {
     const dayPx = toPx(dayIso, '00:00');
     const dayLabel = fmtDayMonth(dayIso);
     bodyLines += `<div class="hgt-day" style="top:${dayPx.toFixed(1)}px"></div>`;
     axisHtml += `<div class="hgt-day-lbl" style="top:${(dayPx + 2).toFixed(1)}px">${dayLabel}</div>`;
     if (!state.ganttCompact) {
-      for (const hr of [6, 12, 18]) {
-        const tickPx = d * 1440 * PX_PER_MIN + hr * 60 * PX_PER_MIN;
+      for (const time of ['06:00', '12:00', '18:00']) {
+        const tickPx = toPx(dayIso, time);
         bodyLines += `<div class="hgt-tick" style="top:${tickPx}px"></div>`;
-        axisHtml += `<div class="hgt-tick-lbl" style="top:${tickPx + 2}px">${String(hr).padStart(2, '0')}:00</div>`;
+        axisHtml += `<div class="hgt-tick-lbl" style="top:${tickPx + 2}px">${time}</div>`;
       }
     }
   }

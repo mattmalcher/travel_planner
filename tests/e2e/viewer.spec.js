@@ -842,3 +842,21 @@ test.describe('Holiday Itinerary Viewer', () => {
     expect(nameWidth, 'the trip name is squeezed by the header toolbar').toBeGreaterThan(150);
   });
 });
+
+test.describe('across a clock change', () => {
+  test.use({ timezoneId: 'Europe/London' });
+
+  test('the schedule names each day once (clocks go back on 25 October 2026)', async ({ page }) => {
+    await page.goto('/holiday_itinerary_viewer.html');
+    await page.evaluate(doc => globalThis.hload(doc), {
+      trip: { name: 'Clocks', travellers: ['Judy Jetson'], start: '2026-10-24', end: '2026-10-27', currency_primary: 'GBP' },
+      segments: [],
+    });
+    const days = page.locator('.hgt-day-lbl');
+    // Browsers differ on whether the locale puts a comma after the weekday.
+    const expected = [/^Sat,? 24 Oct$/, /^Sun,? 25 Oct$/, /^Mon,? 26 Oct$/, /^Tue,? 27 Oct$/];
+    await expect(days).toHaveText(expected);
+    await page.evaluate(() => globalThis.hGanttToggle());
+    await expect(days).toHaveText(expected);
+  });
+});
